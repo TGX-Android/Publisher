@@ -3727,7 +3727,8 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
               script: 'tdlib/upgrade.sh',
               args: [
                 settings.github.username,
-                settings.github.access_token
+                settings.github.access_token,
+                ...commandArgsList
               ]
             });
             break;
