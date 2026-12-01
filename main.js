@@ -4109,7 +4109,7 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
               task.privateLog = [];
               task.publicLog = [];
               task.logPrivately = (message) => {
-                message = escapeHtml(trimIndent(message).trim());
+                message = trimIndent(message).trim();
                 if (message) {
                   task.privateLog.push(message);
                   build.updateMessage();
@@ -4117,7 +4117,7 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
               };
               task.logPublicly = (message) => {
                 task.logPrivately(message);
-                message = escapeHtml(trimIndent(message).trim());
+                message = trimIndent(message).trim();
                 if (message) {
                   task.publicLog.push(message);
                   build.updateMessage();
