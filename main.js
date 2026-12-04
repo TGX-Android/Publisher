@@ -1828,6 +1828,10 @@ function uploadToGooglePlay (bot, task, build, draftOnly, onDone) {
             await tracePublishedGooglePlayBuild(build);
           })().then(() => {
             onDone(0);
+          }).catch((e) => {
+            // Play already has the build, only its version codes may stay untraced
+            reportGooglePlayError(bot, task, build, 'Failed to trace version codes uploaded to Google Play', e);
+            onDone(0);
           });
         };
         const appSubmitFailed = (e) => {
@@ -1929,6 +1933,9 @@ function uploadToGooglePlay (bot, task, build, draftOnly, onDone) {
               reportGooglePlayError(bot, task, build, 'Failed to upload native-debug-symbols.zip ' + variant.name + ' ' + abiVariant, nativeDebugSymbolsUploadError);
               onDone(1);
             });
+          }).catch((nativeDebugSymbolsError) => {
+            reportGooglePlayError(bot, task, build, 'Failed to prepare native-debug-symbols.zip ' + variant.name + ' ' + abiVariant, nativeDebugSymbolsError);
+            onDone(1);
           });
         }).catch((apkUploadError) => {
           reportGooglePlayError(bot, task, build, 'Failed to upload apk ' + variant.name + ' ' + abiVariant, apkUploadError);
