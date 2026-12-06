@@ -2902,9 +2902,28 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
           return;
         }
 
-        const buildType = command === '/build' ? 'all' :
-          command.startsWith('/deploy') || command.startsWith('/build') ?
-          (command.includes('_') ? command.substring(command.indexOf('_') + 1) : 'all') :
+        const commandArgsList = commandArgsRaw ? commandArgsRaw.split(/[,\s]+/) : [];
+        const commandArgs = commandArgsList.filter((arg) => arg.startsWith('--')).reduce((result, item) => {
+          const index = item.indexOf('=');
+          if (index !== -1) {
+            const key = item.substring(2, index);
+            const value = item.substring(index + 1);
+            result[key] = value.match(/^[0-9]+$/g) ? parseInt(value) :
+              value.match(/^[0-9]+\.[0-9]+$/g) ? parseFloat(value) :
+              value;
+          } else {
+            const key = item.substring(2);
+            result[key] = true;
+          }
+          return result;
+        }, {});
+
+        const checkoutBuild = command === '/checkout' ? commandArgs.build : undefined;
+        const buildCommand = checkoutBuild !== undefined ? '/build_' + checkoutBuild : command;
+
+        const buildType = buildCommand === '/build' ? 'all' :
+          buildCommand.startsWith('/deploy') || buildCommand.startsWith('/build') ?
+          (buildCommand.includes('_') ? buildCommand.substring(buildCommand.indexOf('_') + 1) : 'all') :
           'none';
 
         const allVariants = [
@@ -2972,21 +2991,13 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
           variant.abi.length > 0
         );
 
-        const commandArgsList = commandArgsRaw ? commandArgsRaw.split(/[,\s]+/) : [];
-        const commandArgs = commandArgsList.filter((arg) => arg.startsWith('--')).reduce((result, item) => {
-          const index = item.indexOf('=');
-          if (index !== -1) {
-            const key = item.substring(2, index);
-            const value = item.substring(index + 1);
-            result[key] = value.match(/^[0-9]+$/g) ? parseInt(value) :
-              value.match(/^[0-9]+\.[0-9]+$/g) ? parseFloat(value) :
-              value;
-          } else {
-            const key = item.substring(2);
-            result[key] = true;
-          }
-          return result;
-        }, {});
+        const isBuildSuffix = (suffix) => ['universal', 'huawei'].includes(suffix) || allVariants.some((variant) =>
+          suffix === variant.name || variant.abi.some((abi) => suffix === abi || suffix === variant.name + ucfirst(abi))
+        );
+        if (checkoutBuild !== undefined && (!isBuildSuffix(checkoutBuild) || !selectedVariants.length)) {
+          bot.sendMessage(msg.chat.id, 'Unknown --build=' + checkoutBuild + ', expected a flavor and/or an ABI, e.g. --build=arm64').catch(globalErrorHandler());
+          return;
+        }
 
         const isPRBuild = command === '/deploy_pr';
         const isPrivate = !(['/deploy_beta', '/deploy_pr'].includes(command));
@@ -3359,10 +3370,13 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
           build.tasks.push(updateSettingsTask);
           build.tasks.push(initTask);
           build.tasks.push(buildDependenciesTask);
+          if (buildCommand !== command) {
+            build.tasks.push({...refreshInfoTask});
+          }
         } else {
           build.tasks.push(refreshInfoTask);
         }
-        if (!command.startsWith('/checkout') && !isSimpleCommand) {
+        if (!buildCommand.startsWith('/checkout') && !isSimpleCommand) {
           const restorePullRequestsListTask = {
             name: 'restorePullRequestsList',
             displayName: 'Check included PRs',
