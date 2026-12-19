@@ -3936,10 +3936,11 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
                 taskText += '• ' + taskName;
               }
               const logs = isPublic ? task.publicLog : task.privateLog;
+              let logText = '';
               if (logs) {
                 if (shorten) {
                   if (logs.length) {
-                    taskText += '\n&gt; ' + logs.length + ' log message' + (logs.length !== 1 ? 's' : '');
+                    logText = '\n&gt; ' + logs.length + ' log message' + (logs.length !== 1 ? 's' : '');
                   }
                 } else {
                   logs.forEach((log) => {
@@ -3947,7 +3948,12 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
                   });
                 }
               }
-              taskTexts.push({text: taskText, finished: !!task.finished});
+              taskTexts.push({
+                text: taskText,
+                logText,
+                logLines: shorten && !isPublic && task.error && !task.interrupted && logs && logs.length ? logs.join('\n').split('\n') : null,
+                finished: !!task.finished
+              });
             }
           }
           let footer = '';
@@ -3966,7 +3972,7 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
           const compose = () => {
             let text = result;
             if (taskTexts) {
-              const shownTexts = taskTexts.slice(hiddenTaskCount).map((taskText) => taskText.text);
+              const shownTexts = taskTexts.slice(hiddenTaskCount).map((taskText) => taskText.text + taskText.logText);
               if (hiddenTaskCount > 0) {
                 shownTexts.unshift('• … ' + hiddenTaskCount + ' finished task' + (hiddenTaskCount !== 1 ? 's' : ''));
               }
@@ -3984,7 +3990,48 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
               hiddenTaskCount++;
               text = compose();
             }
-            text = limitMessageLength(text, MAX_TEXT_MESSAGE_LENGTH);
+          }
+          let hiddenLogLineCount = 0;
+          if (shorten && taskTexts) {
+            // Failed tasks show the last lines of their logs that fit into the rest of the message
+            let room = MAX_TEXT_MESSAGE_LENGTH - messageLength(text);
+            taskTexts.slice(hiddenTaskCount).forEach((taskText) => {
+              const lines = taskText.logLines;
+              if (!lines) {
+                return;
+              }
+              room += messageLength(taskText.logText);
+              const quote = (lineCount) => {
+                const hiddenCount = lines.length - lineCount;
+                return '\n<blockquote expandable>' +
+                  (hiddenCount ? '… ' + hiddenCount + ' line' + (hiddenCount !== 1 ? 's' : '') + ' above\n' : '') +
+                  escapeHtml(lines.slice(hiddenCount).join('\n')) +
+                  '</blockquote>';
+              };
+              let lineCount = 0;
+              let length = 0;
+              while (lineCount < lines.length) {
+                const lineLength = messageLength(escapeHtml(lines[lines.length - lineCount - 1])) + 1;
+                if (length + lineLength > room) {
+                  break;
+                }
+                length += lineLength;
+                lineCount++;
+              }
+              while (lineCount > 0 && messageLength(quote(lineCount)) > room) {
+                lineCount--;
+              }
+              if (lineCount > 0) {
+                taskText.logText = quote(lineCount);
+              }
+              hiddenLogLineCount += lines.length - lineCount;
+              room -= messageLength(taskText.logText);
+            });
+            text = compose();
+          }
+          text = limitMessageLength(text, MAX_TEXT_MESSAGE_LENGTH);
+          if (!isPublic) {
+            build.hiddenFailedLogLineCount = hiddenLogLineCount;
           }
           return text;
         };
@@ -4098,6 +4145,17 @@ function processPrivateCommand (botId, bot, msg, command, commandArgsRaw) {
         };
         build.cleanup = async () => {
           await build.updateMessage(true);
+          if (build.error && build.hiddenFailedLogLineCount && build.serviceMessageId) {
+            const log = build.tasks.filter((task) => task.privateLog && task.privateLog.length).map((task) =>
+              '• ' + (task.displayName || task.name) + (task.error ? ': failed' : '') + '\n' + task.privateLog.join('\n')
+            ).join('\n\n');
+            bot.sendDocument(build.serviceChatId, Buffer.from(log, 'utf-8'), {
+              reply_to_message_id: build.serviceMessageId
+            }, {
+              filename: 'build-log.txt',
+              contentType: 'text/plain'
+            }).catch(globalErrorHandler());
+          }
           if (cur.pending_build && cur.pending_build.id === build.id) {
             cur.pending_build = null;
           }
